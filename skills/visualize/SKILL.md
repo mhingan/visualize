@@ -1,6 +1,6 @@
 ---
 name: visualize
-description: Turns a confusing programming concept, code path, bug or architecture into a short (≤60s) narrated, self-playing cartoon lesson in one HTML file. Use when the user asks for a visual, animated or video-style explanation, or is still confused after a text answer.
+description: Turns a confusing programming concept, code path, bug or architecture into a short (≤60s) narrated, self-playing cartoon lesson in one HTML file. Use when the user asks for an animated, cartoon or video-style explanation, or is still confused after a text answer. For static diagrams or schemas use visualize-diagrams instead.
 ---
 
 # VISUALIZE: explain code with a short cartoon
@@ -16,7 +16,7 @@ One self-contained HTML file that **plays by itself like a cartoon**. Characters
 - The user asks for a visual or animated explanation, a walkthrough, or a short "video" of a technical topic.
 - The user is still confused about a non-trivial mechanism (async flow, middleware, joins, state, request lifecycle, a bug and its fix) after a text answer, or says so about code they shared.
 
-Do not activate for factual questions, syntax reminders or one-line fixes. When unsure, answer in text and offer the cartoon in one line.
+Do not activate for factual questions, syntax reminders or one-line fixes, or when the user wants a diagram, schema or Mermaid chart (that is the `visualize-diagrams` skill). When unsure, answer in text and offer the cartoon in one line.
 
 ## Keep it lean
 

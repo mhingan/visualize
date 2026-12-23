@@ -1,4 +1,13 @@
-# skill: VISUALIZE: code explained as a one-minute cartoon
+# VISUALIZE: code explained visually
+
+Two agent skills:
+
+- **`visualize`**: a narrated, one-minute **cartoon** (characters, voice, sound effects).
+- **`visualize-diagrams`**: an **explainer page with diagrams** (architecture, flowcharts, sequence diagrams, trees), linked to the real code, with no animation. Hover a box to see what it does and which lines implement it, click through numbered steps, and download any diagram as SVG/PNG. For READMEs and PRs it writes Mermaid instead.
+
+Both are single offline HTML files, with no CDN or libraries, in English by default.
+
+## The cartoon skill (`visualize`)
 
 An agent skill that turns confusing code, concepts, bugs and architecture into a short **self-playing cartoon**: characters walk, talk in speech bubbles and hand things to each other, a camera follows the action, a narrator reads every subtitle aloud over cartoon sound effects, and the last scene shows the real code with synced highlights. One click on "▶ Play with sound" and it plays to the end, with no "next" button. Viewers can still pause, scrub, mute and replay. Lessons are in English by default.
 
@@ -8,15 +17,19 @@ Everything lives in one offline HTML file (no CDN, no libraries). MP4 export is 
 
 ```text
 visualize-skill/
-├── skills/visualize/                  ← the skill (this folder is all you install)
+├── skills/visualize/                  ← the cartoon skill
 │   ├── SKILL.md                       instructions for the agent
 │   ├── assets/lesson-template.html    player + animation engine + tiny demo scene
 │   └── scripts/
 │       ├── narrate.py                 optional: bake a natural narrator voice into the HTML (Piper / macOS Premium)
 │       └── record.py                  optional: render to MP4 with voice + effects (needs Playwright + ffmpeg)
+├── skills/visualize-diagrams/         ← the diagrams skill
+│   ├── SKILL.md
+│   └── assets/explainer-template.html page styles + diagram engine + demo flow/sequence/tree
 ├── examples/
-│   ├── middleware/index.html          FastAPI middleware, 56 s
-│   └── async-await/index.html         JavaScript async/await, 56 s
+│   ├── middleware/index.html          cartoon: FastAPI middleware, 56 s
+│   ├── async-await/index.html         cartoon: JavaScript async/await, 56 s
+│   └── diagrams-middleware/index.html diagrams: FastAPI middleware
 ├── LICENSE
 └── README.md
 ```
@@ -25,16 +38,17 @@ The agent copies the template and only writes the characters, the story timeline
 
 ## Install
 
-**Claude Code (personal):**
+**Claude Code (personal, both skills):**
 ```bash
-mkdir -p ~/.claude/skills && cp -R skills/visualize ~/.claude/skills/
+mkdir -p ~/.claude/skills && cp -R skills/visualize skills/visualize-diagrams ~/.claude/skills/
 ```
+Or unzip the packages: `unzip visualize.skill -d ~/.claude/skills/` and `unzip visualize-diagrams.skill -d ~/.claude/skills/`.
 
-**Claude Code (one project):** copy `skills/visualize` to `.claude/skills/visualize` in that project.
+**Claude Code (one project):** copy the folders to `.claude/skills/` in that project.
 
-**GitHub Copilot:** copy `skills/visualize` to `.github/skills/visualize` in your project.
+**GitHub Copilot:** copy them to `.github/skills/` in your project.
 
-**Claude.ai:** upload `visualize.skill` (or zip the `skills/visualize` folder itself) in Skills settings, where custom Skills are available.
+**Claude.ai:** upload `visualize.skill` and `visualize-diagrams.skill` in Skills settings, where custom Skills are available.
 
 ## Use
 
@@ -83,6 +97,25 @@ Every frame is a pure function of time `t`, so playback, scrubbing and recording
 | scene `caption` / `say` | subtitle, read aloud by the narrator (`say` = different spoken text) |
 
 The full API is in the comment at the top of the engine inside `assets/lesson-template.html`.
+
+## The diagrams skill (`visualize-diagrams`)
+
+Ask for example: "draw me a diagram of how auth works in this repo", "make a sequence diagram of this checkout flow", "show the component tree of this page", or "add a Mermaid diagram of this to the README".
+
+The agent writes `visual-lessons/<topic>/index.html`. Diagrams are described as data and laid out by the engine:
+
+```js
+D.flow('#overview', { title: 'Request path', code: '#code',
+  nodes: [{ id: 'client', label: 'Client', kind: 'actor', col: 0, row: 1 },
+          { id: 'mw', label: 'Middleware', sub: 'check_and_time()', color: 'purple', col: 1, row: 1, lines: [7, 8], info: 'runs first' }],
+  edges: [{ from: 'client', to: 'mw', label: 'request' }],
+  steps: [{ text: 'A request arrives.', hot: ['client', 'client>mw', 'mw'] }] });
+D.sequence('#timeline', { actors: [...], items: [{ from, to, label, reply }, { note, over }, { divider }] });
+D.tree('#tree', { root: { label, children: [...] } });
+D.code('#code', source, { lang: 'py', title: 'main.py' });
+```
+
+Node kinds: box, actor, db, queue, decision, start, end, note, code. Colors: blue, green, purple, orange, red, yellow, gray, pink, teal. The full API is in the comment at the top of the engine in `explainer-template.html`.
 
 ## Design principles
 

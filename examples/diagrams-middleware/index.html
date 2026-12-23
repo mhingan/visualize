@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How FastAPI middleware works</title>
+<style>
+:root{--bg:#f6f7fb;--card:#fff;--ink:#23263b;--muted:#5f6482;--line:#e3e5ef;--accent:#7457e0;--hl:#fff3b8;
+  font:16px/1.6 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+@media(prefers-color-scheme:dark){:root{--bg:#12131c;--card:#1b1d2a;--ink:#eceefa;--muted:#a3a8c6;--line:#2e3146;--accent:#a996ff;--hl:#4a4320}}
+*{box-sizing:border-box}
+body{margin:0;padding:32px 18px 64px}
+main{max-width:1040px;margin:0 auto}
+.kicker{margin:0;color:var(--accent);font-size:12px;font-weight:800;letter-spacing:.14em;text-transform:uppercase}
+h1{font-size:clamp(28px,4.4vw,42px);line-height:1.12;margin:6px 0 12px;letter-spacing:-.02em}
+.tldr{font-size:18px;margin:0 0 28px;padding:14px 18px;background:var(--card);border:1px solid var(--line);border-left:5px solid var(--accent);border-radius:12px}
+section{margin:0 0 36px}
+h2{font-size:22px;margin:0 0 6px;letter-spacing:-.01em}
+section>p{margin:0 0 14px;color:var(--muted);max-width:760px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}
+.two .cp pre{font-size:12.5px}
+.two .cp{position:sticky;top:12px}
+@media(max-width:860px){.two{grid-template-columns:1fr}}
+/* diagram card */
+.dg{background:#fff;color:#23263b;border:1px solid var(--line);border-radius:16px;overflow:hidden;outline:none}
+.dg:focus-visible{box-shadow:0 0 0 3px var(--accent)}
+.dg-bar{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid #eceef5}
+.dg-title{font-weight:700;font-size:14px}
+.dg-tools button{font:inherit;font-size:12px;font-weight:700;color:#5f6482;background:#f3f4f9;border:1px solid #e1e3ee;border-radius:8px;padding:3px 9px;margin-left:6px;cursor:pointer}
+.dg-tools button:hover{color:#23263b;border-color:#b9bdd3}
+.dg-scroll{overflow-x:auto;padding:8px 6px}
+.dg svg{display:block;height:auto;margin:0 auto}
+.dg svg .n,.dg svg .e{transition:opacity .18s}
+.dg svg .n{cursor:pointer;outline:none}
+.dg svg.focus .n:not(.hot),.dg svg.focus .e:not(.hot),.dg svg.focus .g{opacity:.16}
+.dg svg .n.hot .shape{stroke-width:3.5}
+.dg svg .e.hot path:first-child{stroke-width:3.2}
+.dg-info{min-height:46px;padding:11px 16px;background:#f6f7fb;border-top:1px solid #eceef5;font-size:14.5px;color:#2d3047}
+.dg-steps{margin:0;padding:10px 14px 14px 36px;border-top:1px solid #eceef5;display:grid;gap:4px}
+.dg-steps li::marker{color:#9aa0bd;font-weight:700}
+.dg-steps button{all:unset;cursor:pointer;display:block;padding:5px 10px;border-radius:8px;font-size:14.5px;color:#2d3047}
+.dg-steps button:hover{background:#f3f4f9}
+.dg-steps button.on{background:#efeaff;color:#3d2a99;font-weight:600}
+/* code panel */
+.cp{background:#1b1e33;color:#e6e8f5;border-radius:16px;overflow:hidden;border:1px solid #2f3352}
+.cp-title{padding:9px 14px;font:600 12.5px ui-monospace,"SF Mono",Menlo,Consolas,monospace;color:#9aa0c8;border-bottom:1px solid #2f3352}
+.cp pre{margin:0;padding:10px 0;overflow-x:auto;font:13.5px/1.65 ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+.cp-line{display:block;padding:0 14px 0 0;white-space:pre;transition:background .15s}
+.cp-line i{display:inline-block;width:3.2em;padding-right:1em;text-align:right;color:#5d6390;font-style:normal;user-select:none}
+.cp-line.on{background:#ffd65c26;box-shadow:inset 3px 0 #ffd65c}
+.cp .k{color:#ff8fb1}.cp .s{color:#79e0a5}.cp .c{color:#8a90b8;font-style:italic}.cp .f{color:#7fd1ff}.cp .d{color:#ffd65c}.cp .m{color:#ffb36b}
+/* recap */
+.recap{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 22px}
+.recap h2{font-size:18px}.recap ul{margin:6px 0 14px;padding-left:20px}
+.quiz{background:var(--bg);border-radius:12px;padding:12px 14px}
+.quiz summary{cursor:pointer;color:var(--accent);font-weight:700;margin-top:6px}
+.quiz p{margin:6px 0 0}
+code{font:0.92em ui-monospace,"SF Mono",Menlo,Consolas,monospace;background:var(--line);padding:1px 5px;border-radius:5px}
+@media print{body{background:#fff;padding:0}.dg-tools,.dg-steps{display:none}.dg,.cp,section{break-inside:avoid}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <p class="kicker">Visual explainer · FastAPI</p>
+  <h1>How FastAPI middleware works</h1>
+  <p class="tldr"><b>In one sentence:</b> middleware is a function that wraps every request. It runs before your endpoint, can stop the request early, and runs again on the way back to touch the response.</p>
+</header>
+
+<section>
+  <h2>1. The big picture</h2>
+  <p>Every request passes through the middleware before it reaches a route. Hover a box or an arrow, or click a step, to see the matching lines of code.</p>
+  <div id="overview"></div>
+</section>
+
+<section>
+  <h2>2. The same thing, in time order</h2>
+  <p>Read top to bottom: one request with a token, then one without.</p>
+  <div class="two">
+    <div id="timeline"></div>
+    <div id="code"></div>
+  </div>
+</section>
+
+<section class="recap">
+  <h2>What to remember</h2>
+  <ul>
+    <li>Code <b>before</b> <code>await call_next(request)</code> runs on the way in; code <b>after</b> it runs on the way out.</li>
+    <li>Returning a response early (like the 401) means the endpoint never runs.</li>
+    <li>Middleware runs for every route, so it is the place for auth checks, timing, logging and headers.</li>
+  </ul>
+  <div class="quiz"><b>Quick check:</b> you add <code>print("hi")</code> right after <code>call_next</code>. Does it print before or after the endpoint has run?
+    <details><summary>Show answer</summary><p>After. <code>await call_next(request)</code> only returns once the endpoint has produced its response.</p></details>
+  </div>
+</section>
+</main>
+<script>
+/* ===== VISUALIZE-DIAGRAMS engine v1 — inline as-is, do not edit =====
+   You describe diagrams as data; the engine lays them out as SVG, adds hover/tap explanations,
+   step-by-step highlighting, links to code lines and SVG/PNG download. No libraries, no network.
+
+   D.flow('#id', { title, hint, code: '#codeId',
+     nodes: [{ id, label, sub?, col, row, kind?, color?, fields?: ['...'], info?: '...', lines?: [3,4], badge?: '1', w?, h? }],
+     edges: [{ from, to, label?, dashed?, color?, via?: 'above'|'below', depth?, route?: 'h'|'v', info?, lines?,
+               exit?/enter?: 'l'|'r'|'t'|'b' (force sides), exitAt?/enterAt?: -0.5..0.5 (slide along side) }],
+     groups: [{ label, nodes: [ids], color?, align?: 'right' }],
+     steps: [{ text, hot: ['nodeId', 'a>b'], lines?: [..] }],
+     cellW?: 230, cellH?: 140 })
+       kind: box (default) | actor | db | queue | decision | start | end | note | code
+       col/row: grid position (fractions allowed, e.g. row: 1.5). Edge id for steps = 'from>to'.
+   D.sequence('#id', { title, hint, code, numbered?: true,
+     actors: [{ id, label, sub?, color? }],
+     items: [{ from, to, label, reply?, color?, info?, lines? }      message (from===to: self call)
+           | { note: '...', over: 'id' | ['a','b'], color? }         sticky note
+           | { divider: '...' }],                                    section break
+     steps: [{ text, hot: ['m0', 'm2', 'actorId'] }] })               messages are m0, m1, ... (items order)
+   D.tree('#id', { title, hint, code, root: { id?, label, sub?, color?, kind?, info?, children: [...] }, steps, levelH?: 110 })
+   D.code('#codeId', `source`, { lang: 'py'|'js'|'ts'|'go'|'sql'|..., title?: 'main.py' })   call BEFORE diagrams that link to it
+   Colors: blue green purple orange red yellow gray pink teal */
+const D = (() => {
+  const NS = 'http://www.w3.org/2000/svg';
+  const FONT = 'Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+  const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
+  const C = { ink: '#23263b', muted: '#666b8a', line: '#8b90ad', paper: '#ffffff',
+    blue: ['#e6f3ff', '#2f86d6'], green: ['#e3f7eb', '#2a9a5e'], purple: ['#efeaff', '#7457e0'], orange: ['#fff1e2', '#de7618'],
+    red: ['#ffe9e9', '#d14343'], yellow: ['#fff8d4', '#bf9700'], gray: ['#f2f3f7', '#7d829c'], pink: ['#ffe9f2', '#d1427b'], teal: ['#dff6f3', '#1f9688'] };
+  const KIND_COLOR = { actor: 'blue', db: 'gray', queue: 'orange', decision: 'yellow', start: 'green', end: 'red', note: 'yellow', code: 'gray' };
+  const pal = c => C[c] || C.gray;
+  const el = (tag, a = {}, p) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); if (p) p.appendChild(e); return e; };
+  let ms;
+  const tw = (s, size = 14, weight = 600, mono = false) => {
+    if (!ms) { ms = el('svg'); ms.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden'; document.body.appendChild(ms); ms.t = el('text', {}, ms); }
+    ms.t.setAttribute('font-size', size); ms.t.setAttribute('font-weight', weight); ms.t.setAttribute('font-family', mono ? MONO : FONT);
+    ms.t.textContent = s; return ms.t.getComputedTextLength(); };
+  const text = (p, x, y, s, o = {}) => { const t = el('text', { x, y, 'font-family': o.mono ? MONO : FONT, 'font-size': o.size || 14,
+    'font-weight': o.weight || 600, fill: o.fill || C.ink, 'text-anchor': o.anchor || 'middle' }, p); t.textContent = s; return t; };
+  const codes = {};
+  let uid = 0;
+
+  /* ---------- shared card + interaction ---------- */
+  function card(sel, spec) {
+    const host = typeof sel === 'string' ? document.querySelector(sel) : sel;
+    if (!host) { console.warn('VISUALIZE-DIAGRAMS: missing container', sel); return null; }
+    host.classList.add('dg'); host.innerHTML = '';
+    const bar = document.createElement('div'); bar.className = 'dg-bar';
+    bar.innerHTML = `<span class="dg-title"></span><span class="dg-tools"><button type="button" data-x="svg">SVG</button><button type="button" data-x="png">PNG</button></span>`;
+    bar.querySelector('.dg-title').textContent = spec.title || '';
+    const scroll = document.createElement('div'); scroll.className = 'dg-scroll';
+    const svg = el('svg', { xmlns: NS, role: 'img', 'aria-label': spec.title || 'diagram' }, scroll);
+    const defs = el('defs', {}, svg);
+    const info = document.createElement('div'); info.className = 'dg-info';
+    host.append(bar, scroll, info);
+    const id = 'd' + (++uid);
+    const markers = {};
+    const marker = col => { if (markers[col]) return markers[col]; const m = el('marker', { id: `${id}-ah-${Object.keys(markers).length}`, viewBox: '0 0 10 10', refX: 9, refY: 5,
+      markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, defs); el('path', { d: 'M0,0 L10,5 L0,10 z', fill: col }, m); return (markers[col] = `url(#${m.id})`); };
+    const layers = { g: el('g', {}, svg), e: el('g', {}, svg), n: el('g', {}, svg), l: el('g', {}, svg) };
+    return { host, svg, info, layers, marker, bar, scroll, name: (spec.title || id).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || id };
+  }
+  function finish(c, spec, meta) {
+    const { svg, info, host } = c;
+    const bb = svg.getBBox(), m = 18;
+    const vb = [Math.floor(bb.x - m), Math.floor(bb.y - m), Math.ceil(bb.width + 2 * m), Math.ceil(bb.height + 2 * m)];
+    svg.setAttribute('viewBox', vb.join(' '));
+    svg.style.width = '100%'; svg.style.maxWidth = vb[2] + 'px'; svg.style.minWidth = Math.min(vb[2], 480) + 'px';
+    const hint = spec.hint || (spec.steps ? 'Hover or tap a box, or pick a step below.' : 'Hover or tap a box to see what it does.');
+    info.textContent = hint;
+    let pinned = null, stepIdx = -1;
+    const lines = (ls, codeSel) => { const k = codeSel || spec.code; if (k && codes[k]) codes[k](ls || []); };
+    const focus = (ids, msg, ls) => {
+      svg.classList.toggle('focus', !!ids);
+      svg.querySelectorAll('.hot').forEach(x => x.classList.remove('hot'));
+      (ids || []).forEach(i => svg.querySelectorAll(`[data-id="${CSS.escape(i)}"]`).forEach(x => x.classList.add('hot')));
+      info.textContent = msg || hint; lines(ls);
+    };
+    const restore = () => pinned ? focus(...pinned) : focus(null);
+    svg.querySelectorAll('[data-id]').forEach(g => {
+      const mid = g.getAttribute('data-id'), d = meta[mid]; if (!d) return;
+      const show = () => focus([mid, ...(d.related || [])], d.info ? `${d.label}: ${d.info}` : d.label, d.lines);
+      g.addEventListener('mouseenter', show); g.addEventListener('mouseleave', restore);
+      g.addEventListener('focus', show); g.addEventListener('blur', restore);
+      g.addEventListener('click', e => { e.stopPropagation(); pinned = [[mid, ...(d.related || [])], d.info ? `${d.label}: ${d.info}` : d.label, d.lines]; setStep(-1, true); focus(...pinned); });
+    });
+    svg.addEventListener('click', () => { pinned = null; setStep(-1); focus(null); });
+    let ol = null;
+    function setStep(i, keepPin) {
+      stepIdx = i; if (!keepPin) pinned = null;
+      if (ol) ol.querySelectorAll('button').forEach((b, j) => b.classList.toggle('on', j === i));
+      if (i >= 0) { const s = spec.steps[i]; pinned = [s.hot, `${i + 1}. ${s.text}`, s.lines]; focus(...pinned); } else if (!keepPin) focus(null);
+    }
+    if (spec.steps && spec.steps.length) {
+      ol = document.createElement('ol'); ol.className = 'dg-steps';
+      spec.steps.forEach((s, i) => { const li = document.createElement('li'), b = document.createElement('button'); b.type = 'button'; b.textContent = s.text;
+        b.onclick = () => setStep(stepIdx === i ? -1 : i); li.appendChild(b); ol.appendChild(li); });
+      host.appendChild(ol); host.tabIndex = 0;
+      host.addEventListener('keydown', e => { if (e.key === 'ArrowRight') { e.preventDefault(); setStep(Math.min(spec.steps.length - 1, stepIdx + 1)); }
+        if (e.key === 'ArrowLeft') { e.preventDefault(); setStep(Math.max(0, stepIdx - 1)); } if (e.key === 'Escape') setStep(-1); });
+    }
+    c.bar.querySelectorAll('[data-x]').forEach(b => b.onclick = () => exportSvg(svg, c.name, b.dataset.x === 'png'));
+  }
+  function exportSvg(svg, name, png) {
+    const cl = svg.cloneNode(true); cl.removeAttribute('class'); cl.removeAttribute('style');
+    cl.querySelectorAll('.hot').forEach(x => x.classList.remove('hot'));
+    const vb = svg.viewBox.baseVal; cl.setAttribute('width', vb.width); cl.setAttribute('height', vb.height);
+    const bg = el('rect', { x: vb.x, y: vb.y, width: vb.width, height: vb.height, fill: '#fff' }); cl.insertBefore(bg, cl.firstChild);
+    const s = new XMLSerializer().serializeToString(cl);
+    const save = (blob, ext) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${name}.${ext}`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); };
+    if (!png) return save(new Blob([s], { type: 'image/svg+xml' }), 'svg');
+    const img = new Image();
+    img.onload = () => { const k = 2, cv = document.createElement('canvas'); cv.width = vb.width * k; cv.height = vb.height * k;
+      const x = cv.getContext('2d'); x.scale(k, k); x.drawImage(img, 0, 0); cv.toBlob(b => save(b, 'png')); };
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(s);
+  }
+
+  /* ---------- nodes ---------- */
+  function measure(n) {
+    const lw = tw(n.label, 15, 700), sw = n.sub ? tw(n.sub, 12.5, 500) : 0;
+    const fw = n.fields ? Math.max(...n.fields.map(f => tw(f, 12.5, 500, true))) : 0;
+    let w = Math.max(116, lw + 40, sw + 36, fw + 34), h = n.fields ? 48 + (n.sub ? 16 : 0) + n.fields.length * 19 + 10 : (n.sub ? 60 : 46);
+    if (n.kind === 'decision') { w = w * 1.3 + 24; h = Math.max(h, 64) + 26; }
+    if (n.kind === 'db') h += 16;
+    if (n.kind === 'actor') w += 22;
+    n.w = n.w || w; n.h = n.h || h;
+  }
+  function drawNode(c, n) {
+    const kind = n.kind || 'box', [bg, fg] = kind === 'code' ? ['#1b1e33', '#3d4370'] : pal(n.color || KIND_COLOR[kind]);
+    const g = el('g', { class: 'n', 'data-id': n.id, tabindex: 0 }, c.layers.n);
+    const x = n.cx - n.w / 2, y = n.cy - n.h / 2, w = n.w, h = n.h, st = { fill: bg, stroke: fg, 'stroke-width': 2, class: 'shape' };
+    if (kind === 'db') {
+      el('path', Object.assign({ d: `M${x},${y + 9} a${w / 2},9 0 0 1 ${w},0 v${h - 18} a${w / 2},9 0 0 1 ${-w},0 z` }, st), g);
+      el('path', { d: `M${x},${y + 9} a${w / 2},9 0 0 0 ${w},0`, fill: 'none', stroke: fg, 'stroke-width': 2 }, g);
+    } else if (kind === 'decision') {
+      el('polygon', Object.assign({ points: `${n.cx},${y} ${x + w},${n.cy} ${n.cx},${y + h} ${x},${n.cy}` }, st), g);
+    } else if (kind === 'note') {
+      el('path', Object.assign({ d: `M${x},${y} H${x + w - 16} L${x + w},${y + 16} V${y + h} H${x} Z` }, st), g);
+      el('path', { d: `M${x + w - 16},${y} V${y + 16} H${x + w}`, fill: 'none', stroke: fg, 'stroke-width': 2 }, g);
+    } else if (kind === 'queue') {
+      el('rect', Object.assign({ x, y, width: w, height: h, rx: 8 }, st), g);
+      [14, 24, 34].forEach(d => el('path', { d: `M${x + w - d},${y + 8} V${y + h - 8}`, stroke: fg, 'stroke-width': 1.5, opacity: .6 }, g));
+    } else {
+      const rx = ['start', 'end', 'actor'].includes(kind) ? h / 2 : 12;
+      el('rect', Object.assign({ x, y, width: w, height: h, rx: Math.min(rx, 30) }, st), g);
+    }
+    if (kind === 'actor') { const ax = x + 22, ay = n.cy; el('circle', { cx: ax, cy: ay - 7, r: 5.5, fill: 'none', stroke: fg, 'stroke-width': 2 }, g);
+      el('path', { d: `M${ax - 9},${ay + 11} a9,8 0 0 1 18,0`, fill: 'none', stroke: fg, 'stroke-width': 2 }, g); }
+    const lx = n.cx + (kind === 'actor' ? 11 : 0), dark = kind === 'code', tc = dark ? '#eef0fb' : C.ink;
+    if (n.fields) {
+      const ty = y + 26 + (kind === 'db' ? 10 : 0);
+      text(g, lx, ty, n.label, { size: 15, weight: 700, fill: tc, mono: dark });
+      if (n.sub) text(g, lx, ty + 17, n.sub, { size: 12.5, weight: 500, fill: dark ? '#9aa0c8' : C.muted });
+      const sy = ty + (n.sub ? 27 : 12);
+      el('path', { d: `M${x + 10},${sy} H${x + w - 10}`, stroke: fg, 'stroke-width': 1, opacity: .5 }, g);
+      n.fields.forEach((f, i) => text(g, x + 16, sy + 19 + i * 19, f, { size: 12.5, weight: 500, mono: true, anchor: 'start', fill: dark ? '#cfd3ee' : '#3b3f5a' }));
+    } else {
+      const ty = n.cy + (kind === 'db' ? 6 : 0);
+      text(g, lx, n.sub ? ty - 3 : ty + 5, n.label, { size: 15, weight: 700, fill: tc, mono: dark });
+      if (n.sub) text(g, lx, ty + 16, n.sub, { size: 12.5, weight: 500, fill: dark ? '#9aa0c8' : C.muted });
+    }
+    if (n.badge) { el('circle', { cx: x + 4, cy: y + 4, r: 11, fill: fg }, g); text(g, x + 4, y + 8.5, n.badge, { size: 12, weight: 800, fill: '#fff' }); }
+    return g;
+  }
+
+  /* ---------- edges ---------- */
+  const side = (n, d, f = 0) => ({ r: [n.cx + n.w / 2, n.cy + f * n.h], l: [n.cx - n.w / 2, n.cy + f * n.h], t: [n.cx + f * n.w, n.cy - n.h / 2], b: [n.cx + f * n.w, n.cy + n.h / 2] }[d]);
+  function pathD(pts, r = 10) {
+    let d = `M${pts[0][0]},${pts[0][1]}`;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const [ax, ay] = pts[i - 1], [bx, by] = pts[i], [cx, cy] = pts[i + 1];
+      const l1 = Math.hypot(bx - ax, by - ay), l2 = Math.hypot(cx - bx, cy - by), k = Math.min(r, l1 / 2, l2 / 2);
+      if (k < .5) { d += ` L${bx},${by}`; continue; }
+      d += ` L${bx - (bx - ax) / l1 * k},${by - (by - ay) / l1 * k} Q${bx},${by} ${bx + (cx - bx) / l2 * k},${by + (cy - by) / l2 * k}`;
+    }
+    const z = pts[pts.length - 1]; return d + ` L${z[0]},${z[1]}`;
+  }
+  function midpoint(pts) {
+    const segs = []; let tot = 0;
+    for (let i = 1; i < pts.length; i++) { const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); segs.push(l); tot += l; }
+    let h = tot / 2;
+    for (let i = 0; i < segs.length; i++) { if (h <= segs[i]) { const k = segs[i] ? h / segs[i] : 0; return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * k, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * k]; } h -= segs[i]; }
+    return pts[0];
+  }
+  function routeFlow(s, t, e, off) {
+    let pts; const fa = e.exitAt || 0, fb = e.enterAt || 0;
+    if (e.exit && e.enter) {
+      const a = side(s, e.exit, fa), b = side(t, e.enter, fb), ha = /[lr]/.test(e.exit), hb = /[lr]/.test(e.enter);
+      pts = ha && !hb ? [a, [b[0], a[1]], b] : !ha && hb ? [a, [a[0], b[1]], b]
+        : ha ? [a, [(a[0] + b[0]) / 2, a[1]], [(a[0] + b[0]) / 2, b[1]], b] : [a, [a[0], (a[1] + b[1]) / 2], [b[0], (a[1] + b[1]) / 2], b];
+    } else if (e.via === 'below' || e.via === 'above') {
+      const d = e.via === 'below' ? 'b' : 't', a = side(s, d, fa), b = side(t, d, fb), dep = e.depth || 36;
+      const yy = d === 'b' ? Math.max(a[1], b[1]) + dep : Math.min(a[1], b[1]) - dep;
+      pts = [[a[0] + off, a[1]], [a[0] + off, yy + (d === 'b' ? off : -off)], [b[0] - off, yy + (d === 'b' ? off : -off)], [b[0] - off, b[1]]];
+    } else {
+      const dx = t.cx - s.cx, dy = t.cy - s.cy, gx = Math.abs(dx) - (s.w + t.w) / 2, gy = Math.abs(dy) - (s.h + t.h) / 2;
+      const horiz = e.route ? e.route === 'h' : (Math.abs(dy) < 2 || (gx >= 34 && !(gy > 0 && Math.abs(dx) < 2)));
+      if (horiz) { const a = side(s, dx >= 0 ? 'r' : 'l'), b = side(t, dx >= 0 ? 'l' : 'r');
+        pts = Math.abs(a[1] - b[1]) < 2 ? [a, b] : (() => { const xm = (a[0] + b[0]) / 2; return [a, [xm, a[1]], [xm, b[1]], b]; })();
+        pts = pts.map(p => [p[0], p[1] + off]);
+      } else { const a = side(s, dy >= 0 ? 'b' : 't'), b = side(t, dy >= 0 ? 't' : 'b');
+        pts = Math.abs(a[0] - b[0]) < 2 ? [a, b] : (() => { const ym = (a[1] + b[1]) / 2; return [a, [a[0], ym], [b[0], ym], b]; })();
+        pts = pts.map(p => [p[0] + off, p[1]]);
+      }
+    }
+    return pts;
+  }
+  function drawEdge(c, pts, e, eid) {
+    const col = e.color ? pal(e.color)[1] : C.line;
+    const g = el('g', { class: 'e', 'data-id': eid }, c.layers.e);
+    el('path', { d: pathD(pts), fill: 'none', stroke: col, 'stroke-width': 2, 'stroke-dasharray': e.dashed || e.reply ? '7 5' : 'none',
+      'marker-end': c.marker(col), 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, g);
+    el('path', { d: pathD(pts), fill: 'none', stroke: 'transparent', 'stroke-width': 14 }, g);
+    if (e.label) {
+      const [mx, my] = e.labelAt || midpoint(pts), lw = tw(e.label, 12.5, 600) + 16;
+      const lg = el('g', { class: 'e', 'data-id': eid }, c.layers.l);
+      el('rect', { x: mx - lw / 2, y: my - 11, width: lw, height: 22, rx: 11, fill: '#fff', stroke: col, 'stroke-width': 1.2 }, lg);
+      text(lg, mx, my + 4.5, e.label, { size: 12.5, weight: 600, fill: e.color ? col : C.ink });
+    }
+  }
+
+  /* ---------- flow / architecture / state ---------- */
+  function flow(sel, spec) {
+    const c = card(sel, spec); if (!c) return;
+    const cw = spec.cellW || 230, ch = spec.cellH || 140, byId = {}, meta = {};
+    spec.nodes.forEach(n => { measure(n); n.cx = n.col * cw; n.cy = n.row * ch; byId[n.id] = n; meta[n.id] = { label: n.label, info: n.info, lines: n.lines, related: [] }; });
+    (spec.groups || []).forEach(gr => {
+      const ns = gr.nodes.map(i => byId[i]).filter(Boolean); if (!ns.length) return;
+      const x0 = Math.min(...ns.map(n => n.cx - n.w / 2)) - 20, x1 = Math.max(...ns.map(n => n.cx + n.w / 2)) + 20;
+      const y0 = Math.min(...ns.map(n => n.cy - n.h / 2)) - 40, y1 = Math.max(...ns.map(n => n.cy + n.h / 2)) + 20;
+      const [bg, fg] = pal(gr.color || 'gray'), g = el('g', { class: 'g' }, c.layers.g);
+      el('rect', { x: x0, y: y0, width: x1 - x0, height: y1 - y0, rx: 18, fill: bg, 'fill-opacity': .5, stroke: fg, 'stroke-width': 1.5, 'stroke-dasharray': '6 5' }, g);
+      const right = gr.align === 'right'; text(g, right ? x1 - 16 : x0 + 16, y0 + 22, gr.label, { size: 13, weight: 700, fill: fg, anchor: right ? 'end' : 'start' });
+    });
+    const pairs = {};
+    (spec.edges || []).forEach(e => { const k = [e.from, e.to].sort().join('|') + (e.via || ''); pairs[k] = (pairs[k] || 0) + 1; });
+    const seen = {};
+    (spec.edges || []).forEach(e => {
+      const s = byId[e.from], t = byId[e.to]; if (!s || !t) { console.warn('VISUALIZE-DIAGRAMS: edge with unknown node', e); return; }
+      const k = [e.from, e.to].sort().join('|') + (e.via || ''), n = pairs[k], i = seen[k] = (seen[k] || 0) + 1;
+      const off = n > 1 ? (i - (n + 1) / 2) * 16 * (e.from < e.to ? 1 : -1) : 0;
+      const eid = `${e.from}>${e.to}`;
+      drawEdge(c, routeFlow(s, t, e, off), e, eid);
+      meta[eid] = { label: e.label || `${s.label} → ${t.label}`, info: e.info, lines: e.lines, related: [e.from, e.to] };
+      meta[e.from].related.push(eid); meta[e.to].related.push(eid);
+    });
+    spec.nodes.forEach(n => drawNode(c, n));
+    finish(c, spec, meta);
+  }
+
+  /* ---------- sequence ---------- */
+  function sequence(sel, spec) {
+    const c = card(sel, spec); if (!c) return;
+    const A = spec.actors, meta = {};
+    A.forEach(a => { a.w = Math.max(120, tw(a.label, 15, 700) + 40, a.sub ? tw(a.sub, 12.5, 500) + 30 : 0); a.h = a.sub ? 56 : 44; });
+    const msgW = Math.max(0, ...spec.items.filter(m => m.label).map(m => tw(m.label, 13, 600) + 40));
+    const colW = Math.max(spec.colW || 0, Math.max(...A.map(a => a.w)) + 40, Math.min(msgW, 340));
+    const X = {}; A.forEach((a, i) => { X[a.id] = i * colW; meta[a.id] = { label: a.label, info: a.info, lines: a.lines, related: [] }; });
+    const headH = Math.max(...A.map(a => a.h));
+    let y = headH + 36, mi = 0;
+    const L = c.layers;
+    spec.items.forEach(it => {
+      if (it.divider) {
+        const x0 = -colW / 2 + 20, x1 = (A.length - .5) * colW - 20, g = el('g', { class: 'g' }, L.l);
+        el('path', { d: `M${x0},${y} H${x1}`, stroke: C.line, 'stroke-width': 1.5, 'stroke-dasharray': '3 5' }, g);
+        const w = tw(it.divider, 12.5, 700) + 20, mx = (x0 + x1) / 2;
+        el('rect', { x: mx - w / 2, y: y - 12, width: w, height: 24, rx: 12, fill: '#f2f3f7', stroke: C.line }, g);
+        text(g, mx, y + 4.5, it.divider, { size: 12.5, weight: 700, fill: C.muted }); y += 46; return;
+      }
+      if (it.note) {
+        const ov = [].concat(it.over), xs = ov.map(o => X[o]), [bg, fg] = pal(it.color || 'yellow');
+        const w = Math.max(tw(it.note, 12.5, 600) + 28, (Math.max(...xs) - Math.min(...xs)) + 120), mx = (Math.max(...xs) + Math.min(...xs)) / 2;
+        const g = el('g', { class: 'g' }, L.l);
+        el('rect', { x: mx - w / 2, y: y - 14, width: w, height: 30, rx: 6, fill: bg, stroke: fg, 'stroke-width': 1.5 }, g);
+        text(g, mx, y + 5, it.note, { size: 12.5, weight: 600 }); y += 44; return;
+      }
+      const id = 'm' + mi++, col = it.color ? pal(it.color)[1] : (it.reply ? C.line : C.ink);
+      const label = (spec.numbered ? `${mi}. ` : '') + (it.label || '');
+      const g = el('g', { class: 'e', 'data-id': id }, L.e), x1 = X[it.from], x2 = X[it.to];
+      if (x1 === undefined || x2 === undefined) { console.warn('VISUALIZE-DIAGRAMS: message with unknown actor', it); return; }
+      if (it.from === it.to) {
+        el('path', { d: `M${x1},${y - 8} H${x1 + 44} V${y + 16} H${x1 + 6}`, fill: 'none', stroke: col, 'stroke-width': 2, 'marker-end': c.marker(col) }, g);
+        text(g, x1 + 54, y + 8, label, { size: 13, weight: 600, anchor: 'start', fill: it.color ? col : C.ink }); y += 58;
+      } else {
+        const dir = Math.sign(x2 - x1);
+        el('path', { d: `M${x1 + dir * 4},${y} H${x2 - dir * 4}`, fill: 'none', stroke: col, 'stroke-width': 2, 'stroke-dasharray': it.reply ? '7 5' : 'none', 'marker-end': c.marker(col) }, g);
+        el('path', { d: `M${x1},${y} H${x2}`, stroke: 'transparent', 'stroke-width': 16 }, g);
+        text(g, (x1 + x2) / 2, y - 9, label, { size: 13, weight: 600, fill: it.color ? col : C.ink }); y += 46;
+      }
+      meta[id] = { label: it.label, info: it.info, lines: it.lines, related: [it.from, it.to] };
+      meta[it.from].related.push(id); if (it.to !== it.from) meta[it.to].related.push(id);
+    });
+    A.forEach(a => {
+      el('path', { d: `M${X[a.id]},${headH} V${y}`, stroke: '#c9ccdc', 'stroke-width': 2, 'stroke-dasharray': '4 6' }, L.g);
+      drawNode(c, Object.assign({}, a, { cx: X[a.id], cy: headH / 2, w: a.w, h: a.h, kind: a.kind || 'box', color: a.color || 'blue' }));
+    });
+    finish(c, spec, meta);
+  }
+
+  /* ---------- tree ---------- */
+  function tree(sel, spec) {
+    const c = card(sel, spec); if (!c) return;
+    const lh = spec.levelH || 110, gap = spec.gap || 26, meta = {}, all = [];
+    let cursor = 0, auto = 0;
+    (function walk(n, depth) {
+      n.id = n.id || `t${auto++}`; measure(n); n.depth = depth; all.push(n);
+      meta[n.id] = { label: n.label, info: n.info, lines: n.lines, related: [] };
+      const kids = n.children || [];
+      if (!kids.length) { n.cx = cursor + n.w / 2; cursor += n.w + gap; }
+      else { kids.forEach(k => walk(k, depth + 1)); n.cx = (kids[0].cx + kids[kids.length - 1].cx) / 2; }
+      n.cy = depth * lh;
+    })(spec.root, 0);
+    all.forEach(n => (n.children || []).forEach(k => {
+      const a = side(n, 'b'), b = side(k, 't'), ym = (a[1] + b[1]) / 2, eid = `${n.id}>${k.id}`;
+      drawEdge(c, Math.abs(a[0] - b[0]) < 2 ? [a, b] : [a, [a[0], ym], [b[0], ym], b], k.edge || {}, eid);
+      meta[eid] = { label: `${n.label} → ${k.label}`, related: [n.id, k.id] }; meta[n.id].related.push(eid); meta[k.id].related.push(eid);
+    }));
+    all.forEach(n => drawNode(c, n));
+    finish(c, spec, meta);
+  }
+
+  /* ---------- code panel ---------- */
+  const KW = new Set(('async await def return if else elif for while in not and or is import from class function const let var new try except catch ' +
+    'finally raise throw with as yield lambda None True False null undefined true false this self export default public private static void ' +
+    'int string func go chan select case switch break continue interface type struct package fn pub impl match mut use pass del global ' +
+    'SELECT FROM WHERE JOIN LEFT RIGHT INNER OUTER ON GROUP BY ORDER INSERT UPDATE DELETE INTO VALUES AS AND OR NOT NULL').split(' '));
+  function code(sel, src, opts = {}) {
+    const host = typeof sel === 'string' ? document.querySelector(sel) : sel; if (!host) return;
+    const lang = (opts.lang || '').toLowerCase(), hash = /^(py|python|sh|bash|zsh|rb|ruby|ya?ml|toml|r|dockerfile)$/.test(lang);
+    const cmt = hash ? '#.*$' : /^(sql|lua|hs|haskell)$/.test(lang) ? '--.*$' : '\\/\\/.*$|\\/\\*.*?\\*\\/';
+    const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const tok = new RegExp(`(${cmt})|("(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|\`(?:\\\\.|[^\`\\\\])*\`)|(@[\\w.]+)|\\b(\\d+(?:\\.\\d+)?)\\b|\\b([A-Za-z_]\\w*)(?=\\s*\\()|\\b([A-Za-z_]\\w*)\\b`, 'g');
+    const lines = src.replace(/^\n+|\s+$/g, '').split('\n');
+    host.classList.add('cp'); host.innerHTML = '';
+    if (opts.title) { const t = document.createElement('div'); t.className = 'cp-title'; t.textContent = opts.title; host.appendChild(t); }
+    const pre = document.createElement('pre'); host.appendChild(pre);
+    lines.forEach((ln, i) => {
+      const row = document.createElement('span'); row.className = 'cp-line'; row.dataset.l = i + 1;
+      row.innerHTML = `<i>${i + 1}</i>` + (esc(ln).replace(tok, (m, cm, st, dec, num, fn, w) =>
+        cm ? `<span class="c">${cm}</span>` : st ? `<span class="s">${st}</span>` : dec ? `<span class="d">${dec}</span>` : num ? `<span class="m">${num}</span>` :
+        fn ? (KW.has(fn) ? `<span class="k">${fn}</span>` : `<span class="f">${fn}</span>`) : KW.has(w) ? `<span class="k">${w}</span>` : w) || ' ');
+      pre.appendChild(row);
+    });
+    codes['#' + host.id] = ls => { pre.querySelectorAll('.on').forEach(x => x.classList.remove('on')); ls.forEach(l => { const r = pre.querySelector(`[data-l="${l}"]`); if (r) r.classList.add('on'); }); };
+  }
+  return { flow, sequence, tree, code };
+})();
+</script>
+<script>
+D.code('#code', `
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+import time
+
+app = FastAPI()
+
+@app.middleware("http")
+async def check_and_time(request, call_next):
+    if "authorization" not in request.headers:
+        return JSONResponse({"detail": "No token"}, status_code=401)
+    start = time.perf_counter()
+    response = await call_next(request)  # endpoint runs here
+    ms = (time.perf_counter() - start) * 1000
+    response.headers["X-Time"] = f"{ms:.0f}ms"
+    return response
+
+@app.get("/orders")
+async def list_orders():
+    return await db.fetch_all("SELECT * FROM orders")
+`, { lang: 'py', title: 'main.py' });
+
+D.flow('#overview', {
+  title: 'Request path through a FastAPI app', code: '#code',
+  nodes: [
+    { id: 'client', label: 'Client', sub: 'browser or app', kind: 'actor', col: 0, row: 1, info: 'sends GET /orders, with or without an Authorization header.' },
+    { id: 'mw', label: 'Middleware', sub: 'check_and_time()', color: 'purple', col: 1.2, row: 1, lines: [7, 8], info: 'runs first for every request, and again when the response comes back.' },
+    { id: 'ep', label: 'Endpoint', sub: 'GET /orders', color: 'green', col: 2.35, row: 1, lines: [17, 18, 19], info: 'your route function. It only runs if the middleware calls call_next().' },
+    { id: 'db', label: 'Database', kind: 'db', col: 3.4, row: 1, lines: [19], info: 'where the endpoint gets the orders.' },
+    { id: 'reject', label: '401 Unauthorized', kind: 'end', col: 1.2, row: 0, lines: [9, 10], info: 'the early exit: returned straight from the middleware.' }
+  ],
+  groups: [{ label: 'FastAPI app', nodes: ['mw', 'ep'], color: 'purple', align: 'right' }],
+  edges: [
+    { from: 'client', to: 'mw', label: 'request', info: 'every request enters through the middleware.' },
+    { from: 'mw', to: 'reject', label: 'no token', color: 'red', lines: [9, 10] },
+    { from: 'reject', to: 'client', label: '401', color: 'red', dashed: true, exit: 'l', enter: 't', lines: [10] },
+    { from: 'mw', to: 'ep', label: 'call_next()', lines: [12], info: 'hands the request on and waits for the response.' },
+    { from: 'ep', to: 'db', label: 'query' },
+    { from: 'ep', to: 'mw', label: 'response', dashed: true, via: 'below', depth: 34, exitAt: 0, enterAt: .22, lines: [12] },
+    { from: 'mw', to: 'client', label: 'response + X-Time', dashed: true, via: 'below', depth: 34, exitAt: -.22, lines: [13, 14, 15] }
+  ],
+  steps: [
+    { text: 'A request arrives and goes to the middleware first.', hot: ['client', 'client>mw', 'mw'], lines: [7, 8] },
+    { text: 'No token? The middleware returns 401 at once. The endpoint never runs.', hot: ['mw', 'mw>reject', 'reject', 'reject>client', 'client'], lines: [9, 10] },
+    { text: 'With a token, call_next() runs the endpoint, which reads the database.', hot: ['mw', 'mw>ep', 'ep', 'ep>db', 'db'], lines: [11, 12, 17, 18, 19] },
+    { text: 'The response comes back through the middleware, which adds X-Time.', hot: ['ep', 'ep>mw', 'mw', 'mw>client', 'client'], lines: [13, 14, 15] }
+  ]
+});
+
+D.sequence('#timeline', {
+  title: 'Sequence: two requests', code: '#code', numbered: true,
+  actors: [
+    { id: 'client', label: 'Client', color: 'blue' },
+    { id: 'mw', label: 'Middleware', color: 'purple', lines: [7, 8] },
+    { id: 'ep', label: 'Endpoint', color: 'green', lines: [17, 18] }
+  ],
+  items: [
+    { from: 'client', to: 'mw', label: 'GET /orders (with token)', lines: [8] },
+    { note: 'token found, start the timer', over: 'mw' },
+    { from: 'mw', to: 'ep', label: 'await call_next(request)', lines: [12] },
+    { from: 'ep', to: 'ep', label: 'list_orders()', lines: [18, 19] },
+    { from: 'ep', to: 'mw', label: '200 OK', reply: true, lines: [12] },
+    { note: 'add the X-Time header', over: 'mw' },
+    { from: 'mw', to: 'client', label: '200 OK + X-Time', reply: true, lines: [14, 15] },
+    { divider: 'another request, no token' },
+    { from: 'client', to: 'mw', label: 'GET /orders (no token)', lines: [8, 9] },
+    { from: 'mw', to: 'client', label: '401 Unauthorized', reply: true, color: 'red', lines: [10] },
+    { note: 'never called', over: 'ep', color: 'gray' }
+  ],
+  steps: [
+    { text: 'The request reaches the middleware.', hot: ['m0', 'client', 'mw'], lines: [8] },
+    { text: 'call_next() hands it to the endpoint and waits.', hot: ['m1', 'm2', 'mw', 'ep'], lines: [12] },
+    { text: 'The response comes back and gets the X-Time header.', hot: ['m3', 'm4', 'mw', 'client'], lines: [13, 14, 15] },
+    { text: 'Without a token, the middleware answers 401 itself.', hot: ['m5', 'm6', 'mw', 'client'], lines: [9, 10] }
+  ]
+});
+</script>
+</body>
+</html>
