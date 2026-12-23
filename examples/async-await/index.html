@@ -1,0 +1,479 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>What does await actually do? — a cartoon lesson</title>
+<style>
+:root{--ink:#24263d;--paper:#fffdf6;--sky1:#9fd8ff;--sky2:#e9f7ff;--grass:#8fd48b;--grass2:#6cbf6a;
+--blue:#6fc3ff;--green:#79e0a5;--orange:#ffb36b;--red:#ff6b6b;--purple:#a996ff;--yellow:#ffd65c;--pink:#ff8fb1}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:16px;background:#0f1020;color:#f2f3fa;
+font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.player{width:min(1000px,100%);background:#181b2e;border:1px solid #2c3150;border-radius:20px;overflow:hidden;box-shadow:0 24px 70px #0009}
+.top{display:flex;justify-content:space-between;gap:12px;padding:12px 18px;color:#a8adc9;font-size:12px;letter-spacing:.12em;text-transform:uppercase;font-weight:700}
+.frame{position:relative;background:#000}
+#stage{display:block;width:100%;height:auto;aspect-ratio:16/9}
+.cap{background:#0b0c17;color:#fff;text-align:center;font-weight:650;font-size:clamp(15px,2.1vw,21px);line-height:1.35;padding:10px 18px;min-height:3.4em;display:flex;align-items:center;justify-content:center}
+.replay{position:absolute;inset:0;display:none;place-items:center;background:#0b0c1799}
+.replay.show{display:grid}
+.replay button{font-size:20px;padding:14px 28px;border-radius:999px;background:var(--yellow);color:var(--ink);border:3px solid var(--ink);font-weight:800}
+.startov{position:absolute;inset:0;display:none;place-items:center;background:#0b0c1755;cursor:pointer}
+.startov.show{display:grid}
+.startov button{font-size:clamp(18px,3vw,26px);padding:16px 32px;border-radius:999px;background:var(--yellow);color:var(--ink);border:3px solid var(--ink);font-weight:800;box-shadow:0 8px 0 var(--ink);cursor:pointer}
+.startov button:hover{transform:translateY(2px);box-shadow:0 6px 0 var(--ink)}
+#voicePick{font:inherit;font-size:13px;max-width:190px;background:#24294a;color:#fff;border:1px solid #3d4366;border-radius:10px;padding:7px 8px}
+.controls{display:flex;gap:10px;align-items:center;padding:12px 16px}
+.controls button{font:inherit;font-size:14px;border:1px solid #3d4366;background:#24294a;color:#fff;border-radius:10px;padding:8px 12px;cursor:pointer;white-space:nowrap}
+.controls button:hover,.controls button:focus-visible{border-color:var(--yellow);outline:none}
+.bar{flex:1;height:10px;background:#2d3256;border-radius:8px;cursor:pointer;position:relative;touch-action:none}
+.fill{height:100%;width:0;background:linear-gradient(90deg,var(--yellow),var(--pink));border-radius:8px;pointer-events:none}
+#ticks span{position:absolute;top:-3px;width:2px;height:16px;background:#ffffff55;pointer-events:none}
+.meta{font-variant-numeric:tabular-nums;color:#a8adc9;font-size:13px;white-space:nowrap}
+.after{padding:6px 22px 22px;color:#d0d3e8}
+.after h2{font-size:16px;margin:10px 0 4px;color:#fff}
+.after ul{margin:4px 0 10px;padding-left:20px}
+.quiz{background:#21253f;border-radius:12px;padding:12px 14px}
+.quiz details summary{cursor:pointer;color:var(--yellow);font-weight:700;margin-top:6px}
+.quiz p{margin:6px 0 0;color:var(--green)}
+.storyboard{display:none;margin:0;padding:12px 22px 4px 40px;color:#fff}
+.reduced .storyboard{display:block}
+/* stage text styles */
+#stage text{font-family:ui-rounded,"Arial Rounded MT Bold","Nunito","Segoe UI",system-ui,sans-serif;font-weight:800;fill:var(--ink)}
+#stage .mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-weight:600}
+#stage .ink{stroke:var(--ink);stroke-width:3.5;stroke-linejoin:round;stroke-linecap:round}
+.say .bub{fill:#fff;stroke:var(--ink);stroke-width:3;stroke-linejoin:round}
+.say text{font-size:20px}
+#stage .code text{fill:#e9eaf7}#stage .code .kw{fill:#ff8fb1}#stage .code .str{fill:#79e0a5}#stage .code .cm{fill:#9aa0c8}
+#stage .code .fn{fill:#7fd1ff}#stage .code .dec{fill:#ffd65c}#stage .code .num{fill:#ffb36b}#stage text.light{fill:#fff}#stage text.soft{fill:#5d6185}
+@media(max-width:600px){body{padding:6px}.controls{flex-wrap:wrap}#voicePick{max-width:100%;flex:1}.bar{flex-basis:100%;order:-1}.meta{margin-left:auto}}
+body.record{padding:0;background:#000;display:block}
+body.record .player{width:100%;border:0;border-radius:0}
+body.record .startov,body.record .top,body.record .controls,body.record .after,body.record .storyboard{display:none}
+</style>
+</head>
+<body>
+<main class="player">
+  <div class="top"><span>Visual lesson · JavaScript</span><span id="scene">Scene 1</span></div>
+  <div class="frame" id="frame">
+    <svg id="stage" viewBox="0 0 960 540" role="img" aria-label="What does await actually do? — a cartoon lesson">
+
+<style>
+  #ticketPaper{transition:none} .done #ticketPaper{fill:var(--green)}
+</style>
+<rect width="960" height="540" fill="#ffe9d6"/>
+<g id="cam">
+  <rect x="-400" y="-300" width="1760" height="730" fill="#ffe9d6"/>
+  <g opacity=".5" fill="none" stroke="#f3cfb0" stroke-width="3">
+    <path d="M-400,120 H1360 M-400,200 H1360 M-400,280 H1360 M-400,360 H1360"/>
+  </g>
+  <g transform="translate(250 150)"><rect class="ink" x="-70" y="-60" width="140" height="110" rx="10" fill="#bfe6ff"/>
+    <path class="ink" fill="none" d="M0,-60 V50 M-70,-5 H70"/><circle cx="36" cy="-30" r="14" fill="#ffe27a"/></g>
+  <rect x="-400" y="430" width="1760" height="400" fill="#f0c9a0"/>
+  <path d="M-400,430 H1360" stroke="var(--ink)" stroke-width="4"/>
+  <g stroke="#e2b688" stroke-width="3"><path d="M-400,470 H1360 M-400,515 H1360"/></g>
+
+  <!-- counter + toaster -->
+  <rect class="ink" x="588" y="360" width="176" height="70" rx="6" fill="#c98f5f"/>
+  <rect class="ink" x="580" y="350" width="192" height="16" rx="5" fill="#e8b384"/>
+  <g transform="translate(676 350)"><g id="toast">
+    <rect class="ink" x="-22" y="-64" width="44" height="50" rx="10" fill="#ffe7a6"/>
+    <rect id="toasted" class="ink" x="-22" y="-64" width="44" height="50" rx="10" fill="#d98b4a"/>
+  </g></g>
+  <g transform="translate(676 350)"><g id="toaster">
+    <rect class="ink" x="-52" y="-74" width="104" height="74" rx="22" fill="#d6dbe8"/>
+    <rect x="-30" y="-78" width="60" height="9" rx="4" fill="var(--ink)"/>
+    <rect id="glow" x="-28" y="-77" width="56" height="6" rx="3" fill="#ff8a3d"/>
+    <g transform="translate(0 -40)"><g id="toasterEyes">
+  <circle cx="-16" r="8" fill="#fff" class="ink" style="stroke-width:2.5"/><circle cx="16" r="8" fill="#fff" class="ink" style="stroke-width:2.5"/>
+  <g id="toasterPup"><circle cx="-18" cy="0" r="3.4" fill="var(--ink)"/><circle cx="14" cy="0" r="3.4" fill="var(--ink)"/></g>
+</g></g>
+    <path class="ink" fill="none" style="stroke-width:3" d="M-7,-22 Q0,-16 7,-22"/>
+    <rect class="ink" x="52" y="-56" width="12" height="8" rx="3" fill="var(--ink)" style="stroke-width:2"/>
+  </g></g>
+  <g transform="translate(700 180)"><g id="note">
+    <rect class="ink" x="-96" y="-22" width="192" height="40" rx="6" fill="var(--yellow)" style="stroke-width:3"/>
+    <text class="mono" y="4" text-anchor="middle" font-size="15">await toastBread()</text>
+  </g></g>
+
+  <!-- customer (the caller) -->
+  <g id="cust"><g id="custBody">
+    <path class="ink" fill="none" d="M-14,-12 V-2 M14,-12 V-2"/>
+    <ellipse cx="-17" cy="-2" rx="9" ry="4.5" fill="var(--ink)"/><ellipse cx="17" cy="-2" rx="9" ry="4.5" fill="var(--ink)"/>
+    <ellipse class="ink" cx="0" cy="-58" rx="44" ry="48" fill="var(--pink)"/>
+    <g transform="translate(0 -70)"><g id="custEyes">
+  <circle cx="-15" r="9" fill="#fff" class="ink" style="stroke-width:2.5"/><circle cx="15" r="9" fill="#fff" class="ink" style="stroke-width:2.5"/>
+  <g id="custPup"><circle cx="-12" cy="0" r="4" fill="var(--ink)"/><circle cx="18" cy="0" r="4" fill="var(--ink)"/></g>
+</g></g>
+    <path class="ink" fill="none" style="stroke-width:3" d="M-10,-44 Q0,-34 10,-44"/>
+    <path class="ink" fill="none" style="stroke-width:5" d="M40,-48 L56,-60"/>
+  </g>
+  <g transform="translate(100 -66)"><g id="ticket">
+    <rect id="ticketPaper" class="ink" x="-75" y="-20" width="150" height="40" rx="6" fill="var(--yellow)" style="stroke-width:3"/>
+    <text id="ticketText" class="mono" y="5" text-anchor="middle" font-size="13">Promise: pending</text>
+  </g></g></g>
+
+  <!-- chef = the async function -->
+  <g id="chef"><g id="chefBody">
+    <path class="ink" fill="none" d="M-13,-12 V-2 M13,-12 V-2"/>
+    <ellipse cx="-16" cy="-2" rx="9" ry="4.5" fill="var(--ink)"/><ellipse cx="16" cy="-2" rx="9" ry="4.5" fill="var(--ink)"/>
+    <rect class="ink" x="-36" y="-118" width="72" height="108" rx="30" fill="#fff"/>
+    <path class="ink" d="M-30,-112 a16,16 0 0 1 8,-30 a18,18 0 0 1 30,-6 a16,16 0 0 1 22,30 Z" fill="#fff"/>
+    <g transform="translate(0 -84)"><g id="chefEyes">
+  <circle cx="-13" r="7" fill="#fff" class="ink" style="stroke-width:2.5"/><circle cx="13" r="7" fill="#fff" class="ink" style="stroke-width:2.5"/>
+  <g id="chefPup"><circle cx="-11" cy="0" r="3.2" fill="var(--ink)"/><circle cx="15" cy="0" r="3.2" fill="var(--ink)"/></g>
+</g></g>
+    <path class="ink" fill="none" style="stroke-width:3" d="M-9,-62 Q0,-55 9,-62"/>
+    <rect x="-27" y="-46" width="54" height="18" rx="5" fill="var(--blue)" opacity=".9"/>
+    <text class="mono" y="-33" text-anchor="middle" font-size="9.5">async fn</text>
+    <g transform="translate(40 -60)"><g id="carry">
+      <ellipse class="ink" cx="8" cy="0" rx="28" ry="7" fill="#fff" style="stroke-width:3"/>
+      <rect class="ink" x="-10" y="-36" width="36" height="34" rx="8" fill="#d98b4a" style="stroke-width:3"/></g></g>
+  </g>
+  <g transform="translate(52 -138)"><g id="pauseIcon"><circle class="ink" r="20" fill="#fff"/><rect x="-9" y="-10" width="6" height="20" rx="2" fill="var(--ink)"/><rect x="3" y="-10" width="6" height="20" rx="2" fill="var(--ink)"/></g></g>
+  <g transform="translate(0 -178)"><g id="sayChef" class="say"><path class="bub"/><text text-anchor="middle"></text></g></g>
+  </g>
+
+  <!-- the JS runtime keeps juggling -->
+  <g transform="translate(862 430)"><g id="robot">
+    <path class="ink" fill="none" d="M-16,-12 V-2 M16,-12 V-2"/>
+    <rect class="ink" x="-48" y="-132" width="96" height="120" rx="18" fill="#86e3d6"/>
+    <path class="ink" fill="none" d="M0,-132 V-150"/><circle class="ink" cx="0" cy="-154" r="6" fill="var(--red)"/>
+    <g transform="translate(0 -100)"><g id="robotEyes">
+  <circle cx="-16" r="7" fill="#fff" class="ink" style="stroke-width:2.5"/><circle cx="16" r="7" fill="#fff" class="ink" style="stroke-width:2.5"/>
+  <g id="robotPup"><circle cx="-16" cy="-3" r="3.2" fill="var(--ink)"/><circle cx="16" cy="-3" r="3.2" fill="var(--ink)"/></g>
+</g></g>
+    <rect class="ink" x="-34" y="-72" width="68" height="34" rx="6" fill="#1b1e33" style="stroke-width:3"/>
+    <text class="mono" y="-60" text-anchor="middle" font-size="10" style="fill:#7fd1ff">event</text>
+    <text class="mono" y="-47" text-anchor="middle" font-size="10" style="fill:#7fd1ff">loop</text>
+    <path class="ink" fill="none" style="stroke-width:6" d="M-48,-86 L-70,-120 M48,-86 L70,-120"/>
+  </g></g>
+  <g id="ball0"><circle class="ink" r="19" fill="var(--pink)" style="stroke-width:3"/>
+  <text y="4" text-anchor="middle" font-size="10">click</text></g><g id="ball1"><circle class="ink" r="19" fill="var(--yellow)" style="stroke-width:3"/>
+  <text y="4" text-anchor="middle" font-size="10">timer</text></g><g id="ball2"><circle class="ink" r="19" fill="var(--green)" style="stroke-width:3"/>
+  <text y="4" text-anchor="middle" font-size="10">paint</text></g>
+
+  <g transform="translate(130 300)"><g id="sayCust" class="say"><path class="bub"/><text text-anchor="middle"></text></g></g>
+  <g transform="translate(770 300)"><g id="sayToaster" class="say"><path class="bub"/><text text-anchor="middle"></text></g></g>
+  <g transform="translate(862 168)"><g id="sayRobot" class="say"><path class="bub"/><text text-anchor="middle"></text></g></g>
+</g>
+
+<g transform="translate(480 236)"><g id="title">
+  <rect class="ink" x="-310" y="-66" width="620" height="132" rx="28" fill="var(--paper)" style="stroke-width:4"/>
+  <text y="6" text-anchor="middle" font-size="44">What does await actually do?</text>
+  <text y="44" text-anchor="middle" font-size="19" class="soft">A one-minute cartoon about JavaScript</text>
+</g></g>
+<rect id="dim" width="960" height="540" fill="#0b0c17"/>
+<g id="code" class="code">
+  <rect x="104" y="118" width="752" height="284" rx="18" fill="#1b1e33" stroke="#3d4370" stroke-width="2"/>
+  <circle cx="128" cy="140" r="6" fill="#ff6b6b"/><circle cx="148" cy="140" r="6" fill="#ffd65c"/><circle cx="168" cy="140" r="6" fill="#79e0a5"/>
+  <text class="mono" x="190" y="145" font-size="14" style="fill:#9aa0c8">breakfast.js</text>
+  <g id="hl1"><rect x="122" y="321" width="716" height="29" rx="7" fill="#ffd65c2e" stroke="#ffd65c" stroke-width="2"/></g><g id="hl2"><rect x="122" y="201" width="716" height="29" rx="7" fill="#ffd65c2e" stroke="#ffd65c" stroke-width="2"/></g><g id="hl3"><rect x="122" y="231" width="716" height="29" rx="7" fill="#ffd65c2e" stroke="#ffd65c" stroke-width="2"/></g><g id="hl4"><rect x="122" y="351" width="716" height="29" rx="7" fill="#ffd65c2e" stroke="#ffd65c" stroke-width="2"/></g><text class="mono" x="138" y="192" font-size="17" xml:space="preserve"><tspan class="kw">async function</tspan> <tspan class="fn">makeBreakfast</tspan>() {</text><text class="mono" x="138" y="222" font-size="17" xml:space="preserve">  <tspan class="kw">const</tspan> toast = <tspan class="kw">await</tspan> <tspan class="fn">toastBread</tspan>();  <tspan class="cm">// pauses here</tspan></text><text class="mono" x="138" y="252" font-size="17" xml:space="preserve">  <tspan class="kw">return</tspan> <tspan class="fn">plate</tspan>(toast);               <tspan class="cm">// resumes here</tspan></text><text class="mono" x="138" y="282" font-size="17" xml:space="preserve">}</text><text class="mono" x="138" y="312" font-size="17" xml:space="preserve"></text><text class="mono" x="138" y="342" font-size="17" xml:space="preserve"><tspan class="kw">const</tspan> ticket = <tspan class="fn">makeBreakfast</tspan>();  <tspan class="cm">// a Promise, right away</tspan></text><text class="mono" x="138" y="372" font-size="17" xml:space="preserve">ticket.<tspan class="fn">then</tspan>(meal =&gt; <tspan class="fn">eat</tspan>(meal));</text></g>
+<text id="callout" class="light" x="480" y="470" text-anchor="middle" font-size="22"></text>
+
+    </svg>
+    <div class="cap" id="caption" aria-live="polite"></div>
+    <div class="replay" id="replay"><button>↻ Watch again</button></div>
+    <div class="startov" id="startov"><button id="startBtn">▶ Play with sound</button></div>
+  </div>
+  <div class="controls">
+    <button id="play">▶ Play</button>
+    <button id="restart" title="Restart (R)">↺</button>
+    <div class="bar" id="bar" role="slider" aria-label="Timeline"><div class="fill" id="fill"></div><div id="ticks"></div></div>
+    <span class="meta" id="time">0:00</span>
+    <button id="sound" aria-pressed="true">🔊 Sound on</button>
+    <select id="voicePick" title="Narrator voice" aria-label="Narrator voice" hidden></select>
+  </div>
+  <ol class="storyboard" id="storyboard"></ol>
+  <section class="after">
+<h2>What to remember</h2>
+<ul>
+  <li>Calling an async function runs it right away, up to the first <code>await</code>, and hands back a Promise.</li>
+  <li><code>await</code> pauses only that function. The rest of JavaScript (clicks, timers, rendering) keeps running.</li>
+  <li>When the awaited Promise settles, the function resumes on the next line, and its return value fulfils the Promise.</li>
+</ul>
+<div class="quiz"><strong>Quick check:</strong> while <code>makeBreakfast()</code> is waiting at <code>await</code>, can a button click handler still run?
+  <details><summary>Show answer</summary><p>Yes. <code>await</code> pauses only <code>makeBreakfast()</code>, so the event loop is free to run the click handler.</p></details>
+</div>
+  </section>
+</main>
+<script type="application/json" id="narration">{}</script>
+<script>
+/* ===== VISUALIZE cartoon engine v1 — inline as-is, do not edit =====
+   Every frame is a pure function of time t (seconds): play, pause, seek, scrub and
+   frame-by-frame recording are always exact. No libraries, no network.
+
+   const L = Lesson({ duration: 56, poster: 20, scenes: [{ t: 0, caption: "...", say: "optional different narration" }, ...] });
+   Each scene's caption is shown as a subtitle AND spoken by the narrator (say overrides the spoken text).
+   Narrator = embedded clips in <script type="application/json" id="narration"> (from scripts/narrate.py)
+   if present, else the most natural browser voice (user can pick another). Sound starts after one click.
+   L.tween(sel, [[t, {x,y,s,sx,sy,r,o}, ease], ...])  keyframes; a key's ease is the ease INTO it
+   L.camera("#cam", [[t, focusX, focusY, zoom, ease], ...])  pan/zoom the world (viewBox 960x540)
+   L.add(sel, (t, p) => ({...}))      per-frame offsets: x,y,r are added; s,sx,sy,o multiplied
+   L.bob(sel, [[t0,t1], ...], amp, hz) walking bounce + wobble while moving
+   L.blink(sel)                       eyes group blinks every few seconds
+   L.breathe(sel, amt)                idle squash-and-stretch
+   L.shake(sel, t0, t1, amp)          quick shake (anger, impact, "cooking")
+   L.pop(sel, tIn, tOut)              appear with overshoot (and disappear at tOut)
+   L.say(sel, [[t0, t1, "text"], ...]) speech bubble: <g class="say" id=..><path class="bub"/><text/></g>
+   L.text(sel, [[t, "text"], ...])    change text at times
+   L.cls(sel, "name", [[t0, t1], ...]) toggle a CSS class during intervals
+   L.sfx([[t, 'pop'], ...])            sound effects: pop blip boing ding chime whoosh thud buzz step
+                                      (every speech bubble already plays a soft blip)
+   L.frame(t => {...})                any other per-frame logic (must depend only on t)
+   L.start()                          call last
+   Ease: linear, in, out, inOut (default), back, bounce, elastic, step
+   Rules: a tracked element must NOT have its own transform attribute; position it with x/y
+   (wrap it in <g transform="..."> if it needs a fixed offset). Draw characters around their
+   origin: (0,0) = between the feet, so scale/squash happens from the ground. */
+const Ease = {
+  linear: k => k, in: k => k * k * k, out: k => 1 - Math.pow(1 - k, 3),
+  inOut: k => k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2,
+  back: k => { const c = 1.70158, c3 = c + 1; return 1 + c3 * Math.pow(k - 1, 3) + c * Math.pow(k - 1, 2); },
+  bounce: k => { const n = 7.5625, d = 2.75; if (k < 1 / d) return n * k * k; if (k < 2 / d) return n * (k -= 1.5 / d) * k + .75; if (k < 2.5 / d) return n * (k -= 2.25 / d) * k + .9375; return n * (k -= 2.625 / d) * k + .984375; },
+  elastic: k => k === 0 || k === 1 ? k : Math.pow(2, -10 * k) * Math.sin((k * 10 - .75) * 2 * Math.PI / 3) + 1,
+  step: k => k < 1 ? 0 : 1
+};
+function Lesson(cfg) {
+  const DEF = { x: 0, y: 0, s: 1, sx: 1, sy: 1, r: 0, o: 1 };
+  const tracks = new Map(), frames = [], $ = id => document.getElementById(id);
+  const api = { duration: cfg.duration, scenes: cfg.scenes, t: 0, playing: false };
+  const sfxList = []; api.sfxList = sfxList;
+  api.sfx = list => { list.forEach(([t, n]) => sfxList.push([t, n])); sfxList.sort((a, b) => a[0] - b[0]); return api; };
+  const el = s => { const e = typeof s === 'string' ? document.querySelector(s) : s; if (!e) console.warn('VISUALIZE: missing element', s); return e; };
+  const track = s => { const e = el(s); if (!e) return null; if (!tracks.has(e)) tracks.set(e, { props: {}, adds: [] }); return tracks.get(e); };
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const val = (list, t) => {
+    if (t <= list[0][0]) return list[0][1];
+    for (let i = 1; i < list.length; i++) {
+      const [t1, v1, e] = list[i];
+      if (t < t1) { const [t0, v0] = list[i - 1]; return v0 + (v1 - v0) * (Ease[e] || Ease.inOut)((t - t0) / (t1 - t0)); }
+    }
+    return list[list.length - 1][1];
+  };
+  api.tween = (s, keys) => { const tr = track(s); if (!tr) return api;
+    keys.forEach(([t, p, e]) => { for (const k in p) (tr.props[k] = tr.props[k] || []).push([t, p[k], e]); });
+    for (const k in tr.props) tr.props[k].sort((a, b) => a[0] - b[0]); return api; };
+  /* camera: wrap the world in <g id="cam">; keys = [[t, focusX, focusY, zoom, ease], ...] */
+  api.camera = (s, keys) => api.tween(s, keys.map(([t, cx, cy, z, e]) => [t, { x: 480 - cx * z, y: 270 - cy * z, s: z }, e]));
+  api.add = (s, fn) => { const tr = track(s); if (tr) tr.adds.push(fn); return api; };
+  api.frame = fn => { frames.push(fn); return api; };
+  api.bob = (s, spans, amp = 7, hz = 2.6) => api.add(s, t => { for (const [a, b] of spans) if (t >= a && t <= b) {
+    const ph = (t - a) * hz * Math.PI * 2, fade = Math.min(1, (t - a) * 4, (b - t) * 4);
+    return { y: -Math.abs(Math.sin(ph)) * amp * fade, r: Math.sin(ph) * 3 * fade }; } return {}; });
+  let seed = 0;
+  api.blink = (s, every = 3.4) => { const off = (seed++ * 1.37) % every; return api.add(s, t => {
+    const k = ((t + off) % every) / 0.16; return k < 1 ? { sy: 1 - Math.sin(Math.PI * k) * .9 } : {}; }); };
+  api.breathe = (s, amt = .025) => { const off = seed++ * .9; return api.add(s, t => {
+    const w = Math.sin((t + off) * Math.PI * 1.3); return { sy: 1 + amt * w, sx: 1 - amt * .6 * w }; }); };
+  api.shake = (s, a, b, amp = 4) => api.add(s, t => t >= a && t <= b ? { x: Math.sin(t * 70) * amp, r: Math.sin(t * 55) * amp * .4 } : {});
+  api.pop = (s, a, b = Infinity) => api.add(s, t => {
+    if (t < a) return { s: 0, o: 0 };
+    if (t > b) return { s: 0, o: 0 };
+    if (t > b - .25) { const k = (b - t) / .25; return { s: Ease.out(k), o: k }; }
+    const k = Math.min(1, (t - a) / .45); return { s: Math.max(0.001, Ease.back(k)), o: Math.min(1, k * 3) }; });
+  api.say = (s, lines) => { const g = el(s); if (!g) return api;
+    const path = g.querySelector('.bub'), tx = g.querySelector('text'), h = 40, r = 20;
+    if (cfg.bubbleSound !== false) api.sfx(lines.map(l => [l[0], 'blip']));
+    const w = lines.map(l => { tx.textContent = l[2]; return Math.max(40, tx.getComputedTextLength() + 34); });
+    api.add(g, t => { for (const [a, b] of lines) if (t >= a - .01 && t <= b) {
+      const k = Math.min(1, (t - a) / .35), out = Math.min(1, (b - t) / .2); return { s: Math.max(.001, Ease.back(k) * Ease.out(out)), o: Math.min(1, k * 3, out * 2) }; }
+      return { s: 0, o: 0 }; });
+    let cur = -1;
+    frames.push(t => { let i = -1; lines.forEach(([a, b], j) => { if (t >= a - .01 && t <= b) i = j; }); if (i < 0 || i === cur) return; cur = i;
+      const W = w[i], y1 = -10, y0 = y1 - h, x = W / 2;
+      path.setAttribute('d', `M${-x + r},${y0}H${x - r}A${r},${r} 0 0 1 ${x},${y0 + r}V${y1 - r}A${r},${r} 0 0 1 ${x - r},${y1}H10L0,0L-10,${y1}H${-x + r}A${r},${r} 0 0 1 ${-x},${y1 - r}V${y0 + r}A${r},${r} 0 0 1 ${-x + r},${y0}Z`);
+      tx.setAttribute('y', y0 + h / 2 + 6); tx.textContent = lines[i][2]; });
+    return api; };
+  api.text = (s, keys) => { const e = el(s); if (!e) return api; let cur;
+    frames.push(t => { let v = keys[0][1]; for (const [k, x] of keys) if (t >= k) v = x; if (v !== cur) { cur = v; e.textContent = v; } }); return api; };
+  api.cls = (s, name, spans) => { const e = el(s); if (!e) return api;
+    frames.push(t => e.classList.toggle(name, spans.some(([a, b]) => t >= a && t < b))); return api; };
+
+  function apply(e, tr, t) {
+    const p = Object.assign({}, DEF);
+    for (const k in tr.props) p[k] = val(tr.props[k], t);
+    for (const f of tr.adds) { const a = f(t, p) || {}; for (const k in a) p[k] = (k === 'x' || k === 'y' || k === 'r') ? p[k] + a[k] : p[k] * a[k]; }
+    const sx = p.s * p.sx, sy = p.s * p.sy;
+    if (e instanceof SVGElement) e.setAttribute('transform', `translate(${p.x.toFixed(2)} ${p.y.toFixed(2)}) rotate(${p.r.toFixed(2)}) scale(${sx.toFixed(4)} ${sy.toFixed(4)})`);
+    else e.style.transform = `translate(${p.x}px,${p.y}px) rotate(${p.r}deg) scale(${sx},${sy})`;
+    e.style.opacity = clamp(p.o, 0, 1); e.style.visibility = p.o <= .001 || sx === 0 ? 'hidden' : '';
+  }
+  const sceneAt = t => { let i = 0; cfg.scenes.forEach((s, j) => { if (t >= s.t) i = j; }); return i; };
+  const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  /* ---- sound: narrator (embedded human-voice clips if present, else the best browser voice) + effects ---- */
+  let lastScene = -1, sound = true, ac = null, talking = false, holdSince = 0, clip = null, voices = [], chosen = null;
+  const narr = (() => { try { return JSON.parse(($('narration') || {}).textContent || '{}'); } catch (e) { return {}; } })();
+  const hasClips = Object.keys(narr).length > 0;
+  const lineOf = i => cfg.scenes[i].say ?? cfg.scenes[i].caption;
+  api.lineOf = lineOf;
+  const score = v => { const n = `${v.name} ${v.voiceURI || ''}`; let s = 0;
+    if (/natural|neural/i.test(n)) s += 60; if (/premium/i.test(n)) s += 50; if (/siri/i.test(n)) s += 40; if (/enhanced/i.test(n)) s += 35;
+    if (/google/i.test(n)) s += 30; if (/online/i.test(n)) s += 15;
+    if (/\b(ava|zoe|samantha|allison|evan|nathan|jenny|aria|guy|emma|brian|andrew|libby|sonia|ryan|michelle)\b/i.test(n)) s += 10;
+    if (/compact|espeak|eloquence|novelty|zarvox|trinoids|albert|bubbles|cellos|jester|organ|superstar|wobble|boing|bahh|bells|whisper|fred|junior|ralph|kathy|grandma|grandpa|rocko|shelley|flo|reed|sandy/i.test(n)) s -= 80;
+    if (/en[-_]us/i.test(v.lang)) s += 4; return s; };
+  function loadVoices() { try {
+    const lang = (document.documentElement.lang || 'en').slice(0, 2).toLowerCase();
+    voices = speechSynthesis.getVoices().filter(v => v.lang.toLowerCase().startsWith(lang)).sort((a, b) => score(b) - score(a));
+    let saved = null; try { saved = localStorage.getItem('visualize.voice'); } catch (e) {}
+    chosen = voices.find(v => v.name === saved) || voices[0] || null;
+    const sel = $('voicePick'); sel.innerHTML = '';
+    voices.slice(0, 15).forEach(v => { const o = document.createElement('option'); o.value = v.name; o.textContent = v.name.replace(/^(Microsoft|Google) /, '').slice(0, 34); o.selected = v === chosen; sel.appendChild(o); });
+    sel.hidden = hasClips || voices.length < 2; } catch (e) {} }
+  function stopVoice() { talking = false; if (clip) { clip.pause(); clip = null; } try { speechSynthesis.cancel(); } catch (e) {} }
+  function speak(i) { stopVoice(); if (!sound) return;
+    if (narr[i]) { clip = new Audio(narr[i]); talking = true; clip.onended = clip.onerror = () => talking = false; clip.play().catch(() => talking = false); return; }
+    if (!('speechSynthesis' in window)) return;
+    try { const u = new SpeechSynthesisUtterance(lineOf(i));
+      if (chosen) { u.voice = chosen; u.lang = chosen.lang; } else u.lang = document.documentElement.lang || 'en-US';
+      u.rate = cfg.rate ?? .96; u.pitch = 1; talking = true; u.onend = u.onerror = () => talking = false; speechSynthesis.speak(u); } catch (e) { talking = false; } }
+  function sfx(name) { if (!sound || !ac) return; const o = ac.currentTime, g = ac.createGain(); g.gain.value = cfg.sfxVolume ?? .8; g.connect(ac.destination);
+    const tone = (type, f0, f1, dur, vol, at = 0) => { const s = ac.createOscillator(), e = ac.createGain(); s.type = type;
+      s.frequency.setValueAtTime(f0, o + at); s.frequency.exponentialRampToValueAtTime(f1, o + at + dur);
+      e.gain.setValueAtTime(.0001, o + at); e.gain.exponentialRampToValueAtTime(vol, o + at + .01); e.gain.exponentialRampToValueAtTime(.0001, o + at + dur);
+      s.connect(e).connect(g); s.start(o + at); s.stop(o + at + dur + .05); };
+    const noise = (dur, f0, f1, vol) => { const b = ac.createBuffer(1, Math.ceil(ac.sampleRate * dur), ac.sampleRate), d = b.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      const s = ac.createBufferSource(), f = ac.createBiquadFilter(), e = ac.createGain(); s.buffer = b; f.type = 'bandpass'; f.Q.value = 1.2;
+      f.frequency.setValueAtTime(f0, o); f.frequency.exponentialRampToValueAtTime(f1, o + dur);
+      e.gain.setValueAtTime(.0001, o); e.gain.exponentialRampToValueAtTime(vol, o + dur * .3); e.gain.exponentialRampToValueAtTime(.0001, o + dur);
+      s.connect(f).connect(e).connect(g); s.start(o); };
+    const S = { pop: () => tone('sine', 420, 1100, .1, .3), blip: () => tone('sine', 900, 1250, .06, .1),
+      boing: () => { tone('triangle', 160, 520, .18, .3); tone('triangle', 520, 260, .25, .22, .17); },
+      ding: () => { tone('triangle', 1318, 1310, .9, .3); tone('sine', 2637, 2630, .6, .1); },
+      chime: () => { tone('sine', 880, 878, .35, .2); tone('sine', 1318, 1316, .5, .2, .13); },
+      whoosh: () => noise(.4, 300, 2600, .25), thud: () => { tone('sine', 150, 45, .2, .5); noise(.08, 900, 300, .18); },
+      buzz: () => { tone('square', 120, 110, .35, .07); tone('square', 123, 112, .35, .06); }, step: () => tone('sine', 220, 120, .05, .07) };
+    (S[name] || (() => {}))(); }
+  function render() {
+    const t = api.t;
+    tracks.forEach((tr, e) => apply(e, tr, t));
+    frames.forEach(f => f(t));
+    const i = sceneAt(t);
+    if (i !== lastScene) { lastScene = i; $('caption').textContent = cfg.scenes[i].caption; if (api.playing) speak(i); }
+    $('scene').textContent = `Scene ${i + 1}/${cfg.scenes.length}`;
+    $('time').textContent = `${fmt(t)} / ${fmt(api.duration)}`;
+    $('fill').style.width = (t / api.duration * 100) + '%';
+    $('play').textContent = api.playing ? '❚❚ Pause' : '▶ Play';
+    $('replay').classList.toggle('show', !api.playing && t >= api.duration - .001 && !document.body.classList.contains('record'));
+  }
+  let last = 0, raf = 0;
+  function tick(now) { if (!api.playing) return; const dt = Math.min(.1, (now - last) / 1000); last = now;
+    let nt = Math.min(api.duration, api.t + dt);
+    const nb = (cfg.scenes.find(s => s.t > api.t + 1e-4) || {}).t;
+    if (nb !== undefined && nt >= nb) {   /* let the narrator finish the sentence before the next scene */
+      if (sound && talking && (holdSince = holdSince || now) && now - holdSince < 7000) nt = Math.max(api.t, nb - 1e-4); else holdSince = 0; }
+    for (const [st, n] of sfxList) if (st > api.t && st <= nt) sfx(n);
+    api.t = nt; if (api.t >= api.duration) api.playing = false;
+    render(); if (api.playing) raf = requestAnimationFrame(tick); }
+  api.play = () => { $('startov').classList.remove('show');
+    try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) {}
+    if (api.t >= api.duration) api.t = 0; api.playing = true; lastScene = -1; holdSince = 0; last = performance.now();
+    cancelAnimationFrame(raf); raf = requestAnimationFrame(tick); render(); };
+  api.pause = () => { api.playing = false; cancelAnimationFrame(raf); stopVoice(); render(); };
+  api.seek = t => { api.t = clamp(t, 0, api.duration); if (!api.playing) lastScene = -1; render(); };
+  api.restart = () => { api.t = 0; api.play(); };
+  api.start = () => {
+    const bar = $('bar'), ticks = $('ticks');
+    cfg.scenes.forEach(s => { if (s.t > 0) { const d = document.createElement('span'); d.style.left = (s.t / api.duration * 100) + '%'; ticks.appendChild(d); } });
+    const sb = $('storyboard'); if (sb) cfg.scenes.forEach(s => { const li = document.createElement('li'); li.textContent = s.caption; sb.appendChild(li); });
+    $('play').onclick = () => api.playing ? api.pause() : api.play();
+    $('restart').onclick = api.restart;
+    $('replay').querySelector('button').onclick = api.restart;
+    $('startov').onclick = api.restart;
+    const sb2 = $('sound'), paint = () => { sb2.textContent = sound ? '🔊 Sound on' : '🔇 Sound off'; sb2.setAttribute('aria-pressed', sound); };
+    sb2.onclick = () => { sound = !sound; paint(); if (!sound) stopVoice(); else if (api.playing) speak(sceneAt(api.t)); }; paint();
+    $('voicePick').onchange = e => { chosen = voices.find(v => v.name === e.target.value) || chosen;
+      try { localStorage.setItem('visualize.voice', chosen.name); } catch (x) {} if (api.playing) speak(sceneAt(api.t)); };
+    if ('speechSynthesis' in window) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
+    let drag = false; const seekTo = e => { const r = bar.getBoundingClientRect(); api.seek((e.clientX - r.left) / r.width * api.duration); };
+    bar.onpointerdown = e => { drag = true; bar.setPointerCapture(e.pointerId); seekTo(e); };
+    bar.onpointermove = e => { if (drag) seekTo(e); }; bar.onpointerup = () => drag = false;
+    document.addEventListener('keydown', e => { if (e.target.tagName === 'SELECT') return;
+      if (e.code === 'Space') { e.preventDefault(); api.playing ? api.pause() : (api.t > 0 ? api.play() : api.restart()); }
+      else if (e.key.toLowerCase() === 'r' && !e.ctrlKey && !e.metaKey) api.restart();
+      else if (e.key === 'ArrowRight') api.seek(api.t + 5); else if (e.key === 'ArrowLeft') api.seek(api.t - 5); });
+    const q = new URLSearchParams(location.search), h = location.hash.match(/t=([\d.]+)/);
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (q.has('record')) { document.body.classList.add('record'); sound = false; }
+    if (reduced) document.body.classList.add('reduced');
+    window.lesson = api;
+    if (h) api.seek(+h[1]); else if (q.has('record')) api.seek(0);
+    else if (reduced) api.seek(cfg.poster ?? api.duration);
+    else { api.seek(cfg.cover ?? 1.2); $('startov').classList.add('show'); }   /* browsers allow sound only after a click */
+  };
+  return api;
+}
+</script>
+<script>
+const L = Lesson({ duration: 56, poster: 27, scenes: [
+  { t: 0,    caption: "await pauses one function, not your whole program. Let's watch." },
+  { t: 5,    caption: "Calling an async function starts it right away, up to the first await." },
+  { t: 11,   caption: "At await, the function pauses and hands the caller a Promise ticket." },
+  { t: 19,   caption: "Meanwhile JavaScript keeps running other work: clicks, timers, painting." },
+  { t: 33.6, caption: "When the toast is ready, the function resumes with the result." },
+  { t: 46,   caption: "Same story in code: await pauses here, resumes here, fulfils the Promise." }
+]});
+
+L.camera('#cam', [[0, 480, 270, 1], [5, 480, 270, 1], [6.4, 260, 300, 1.4], [8, 430, 290, 1.35], [9.6, 580, 290, 1.5],
+  [11.2, 580, 290, 1.5], [12.4, 380, 300, 1.25], [17.6, 380, 300, 1.25], [19.6, 850, 275, 1.5], [25.5, 850, 275, 1.5],
+  [27, 500, 275, 1.02], [33.4, 500, 275, 1.02], [34.4, 640, 280, 1.5], [37.2, 600, 280, 1.4], [40.2, 260, 290, 1.4],
+  [44, 260, 290, 1.4], [45.4, 480, 270, 1]]);
+
+['#custEyes', '#chefEyes', '#toasterEyes', '#robotEyes'].forEach(s => L.blink(s));
+L.breathe('#custBody').breathe('#robot', .015);
+
+/* scene 1 */
+L.pop('#title', .3, 4.8).add('#title', t => ({ r: Math.sin(t * 2.2) * 1.2 }));
+
+/* scene 2: call starts the function */
+L.tween('#cust', [[0, { x: 130, y: 430 }], [41, { y: 430 }], [41.35, { y: 404 }, 'out'], [41.8, { y: 430 }, 'bounce']]);
+L.say('#sayCust', [[5.6, 7.6, 'makeBreakfast()!'], [13.2, 15.8, 'A ticket? Already?'], [41.2, 43.8, 'Breakfast!']]);
+L.tween('#chef', [[0, { x: 330, y: 430 }], [7.6, { x: 330 }], [9.4, { x: 536 }], [37.6, { x: 536 }], [40.4, { x: 350 }]])
+ .bob('#chef', [[7.6, 9.4], [37.6, 40.4]]);
+L.tween('#chefPup', [[0, { x: 0 }], [7.4, { x: 2 }], [12, { x: -4 }], [34, { x: 3 }], [37.4, { x: -4 }]]);
+L.tween('#toast', [[0, { y: -60, o: 0 }], [9.6, { y: -60, o: 0 }], [9.9, { y: -60, o: 1 }], [10.6, { y: 30, o: 1 }, 'in'],
+                   [34, { y: 30 }], [34.35, { y: -70 }, 'out'], [34.9, { y: -40 }, 'bounce'], [37.4, { y: -40, o: 1 }], [37.5, { o: 0 }]]);
+L.tween('#toasted', [[0, { o: 0 }], [33.9, { o: 0 }], [34, { o: 1 }]]);
+L.tween('#glow', [[0, { o: 0 }], [10.6, { o: 0 }], [11, { o: 1 }], [33.9, { o: 1 }], [34.2, { o: 0 }]])
+ .add('#glow', t => ({ o: .7 + .3 * Math.sin(t * 6) }));
+L.shake('#toaster', 11, 33.8, 1.2).shake('#toaster', 33.9, 34.4, 5);
+L.pop('#note', 10.7, 36);
+
+/* scene 3: await hands back a Promise and pauses */
+L.pop('#pauseIcon', 11.3, 35);
+L.tween('#chefBody', [[11.2, { sy: 1, sx: 1 }], [11.6, { sy: .86, sx: 1.07 }], [35, { sy: .86, sx: 1.07 }], [35.4, { sy: 1, sx: 1 }, 'back']]);
+L.tween('#chefEyes', [[11.4, { sy: 1 }], [11.8, { sy: .45 }], [34.2, { sy: .45 }], [34.5, { sy: 1.15 }], [35, { sy: 1 }]]);
+L.tween('#ticket', [[0, { x: 300, y: -4, o: 0, r: 0 }], [11.8, { x: 300, y: -4, o: 0 }], [12, { o: 1 }],
+                    [12.6, { y: -120 }, 'out'], [13.2, { x: 0, y: 0, r: -6 }, 'in']])
+ .add('#ticket', t => t > 12 && t < 13.2 ? { r: (t - 12) * 300 } : {});
+L.text('#ticketText', [[0, 'Promise: pending'], [40.6, 'fulfilled: meal']]).cls('#cust', 'done', [[40.6, 99]]);
+L.tween('#custPup', [[0, { x: 0, y: 0 }], [12.6, { x: 2, y: -3 }], [16, { x: 0, y: 0 }]]);
+L.say('#sayChef', [[16, 18.8, 'Paused here…'], [35, 37.2, 'Resuming!']]);
+
+/* scene 4: the event loop keeps juggling */
+[0, 1, 2].forEach(i => L.tween(`#ball${i}`, [[0, { x: 862, y: 252 }]]).pop(`#ball${i}`, 19.6 + i * .25, 33.4)
+  .add(`#ball${i}`, t => { const a = t * 3.3 + i * 2.094; return { x: Math.cos(a) * 62, y: -Math.abs(Math.sin(a)) * 58 + 20 }; }));
+L.say('#sayRobot', [[21, 24, 'Not blocked!'], [28, 31, 'Still juggling!']]);
+L.tween('#robotPup', [[0, { y: 0 }]]).add('#robotPup', t => t > 19.6 && t < 33.4 ? { x: Math.cos(t * 3.3) * 3 } : {});
+
+/* scene 5: ding, resume, deliver */
+L.say('#sayToaster', [[34, 36.2, 'Ding!']]);
+L.tween('#toaster', [[34, { sy: 1 }], [34.12, { sy: .85, sx: 1.1 }], [34.5, { sy: 1, sx: 1 }, 'back']]);
+L.tween('#carry', [[0, { o: 0, s: .6 }], [37.4, { o: 0, s: .6 }], [37.6, { o: 1, s: 1 }, 'back'], [40.6, { o: 1 }], [40.9, { o: 0 }]]);
+
+/* scene 6: the real code */
+L.tween('#dim', [[0, { o: 0 }], [46, { o: 0 }], [46.8, { o: .8 }]]);
+L.tween('#code', [[0, { y: 420, o: 0 }], [46, { y: 420, o: 0 }], [46.9, { y: 0, o: 1 }, 'back']]);
+const hl = (s, a, b) => L.tween(s, [[0, { o: 0 }], [a, { o: 0 }], [a + .3, { o: 1 }], [b - .3, { o: 1 }], [b, { o: 0 }]]);
+hl('#hl1', 47, 49.3); hl('#hl2', 49.2, 51.5); hl('#hl3', 51.4, 53.7); hl('#hl4', 53.6, 56.4);
+L.text('#callout', [[0, ''], [47, 'Calling it starts the work and returns a Promise'], [49.2, 'await pauses makeBreakfast(), not the whole program'],
+                    [51.4, 'When the toast is ready, it resumes right here'], [53.6, 'The Promise is fulfilled with the returned meal']]);
+L.sfx([[.3, 'pop'], [4.8, 'whoosh'], [9.9, 'pop'], [10.5, 'whoosh'], [10.7, 'pop'], [11.3, 'pop'], [12, 'whoosh'], [13.2, 'pop'],
+  [19.6, 'pop'], [34, 'ding'], [34.35, 'boing'], [35, 'chime'], [37.6, 'pop'], [40.6, 'chime'], [41, 'boing'],
+  [46, 'whoosh'], [47, 'blip'], [49.2, 'blip'], [51.4, 'blip'], [53.6, 'blip']]);
+L.start();
+</script>
+</body>
+</html>
