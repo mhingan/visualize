@@ -1,4 +1,4 @@
-# VISUALIZE: code explained as a one-minute cartoon
+# skill: VISUALIZE: code explained as a one-minute cartoon
 
 An agent skill that turns confusing code, concepts, bugs and architecture into a short **self-playing cartoon**: characters walk, talk in speech bubbles and hand things to each other, a camera follows the action, a narrator reads every subtitle aloud over cartoon sound effects, and the last scene shows the real code with synced highlights. One click on "▶ Play with sound" and it plays to the end, with no "next" button. Viewers can still pause, scrub, mute and replay. Lessons are in English by default.
 
